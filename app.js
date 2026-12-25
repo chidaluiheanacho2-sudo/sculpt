@@ -1,6 +1,6 @@
 "use strict";
 /* Sculpt — face, skin, posture and hydration routine. All data stays on this device. */
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -16,7 +16,9 @@ const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matche
 const CHECKS = [
   { id: "am", name: "Morning skincare", sub: "Cleanse, moisturise, SPF" },
   { id: "pm", name: "Evening skincare", sub: "Cleanse, eye serum, moisturise" },
-  { id: "posture", name: "Posture routine", sub: "About 8 minutes" },
+  { id: "posture", name: "Neck posture routine", sub: "About 8 minutes" },
+  { id: "hips", name: "Hips and core", sub: "Wall hold, hip thrusts, hollow body. About 7 minutes", since: "2026-12-25" },
+  { id: "release", name: "Ball release", sub: "Back and hips 7 min, or full body 15 min", since: "2026-12-25" },
   { id: "salt", name: "Kept salt low", sub: "No takeaway, crisps or processed meat" },
   { id: "potassium", name: "3 potassium foods", sub: "Potato, banana, yogurt, tomatoes, spinach" },
   { id: "sleep", name: "7½ hours or more in bed", sub: "Puffiness and eye bags get worse on short sleep" },
@@ -93,6 +95,25 @@ const POSTURE = [
   { id: "pec", name: "Doorway chest stretch", cue: "Forearms on a door frame at shoulder height, step through until you feel a stretch across your chest. Tight chest muscles pull your shoulders and head forward.", sets: 2, reps: 1, hold: 30, levels: [[1, 30], [1, 40], [1, 45], [1, 60]] },
   { id: "prone", name: "Prone Y raises", cue: "Face down, forehead on a towel, arms in a Y with thumbs up. Squeeze your shoulder blades down and lift your arms a few cm. Works the upper back that holds your posture up.", sets: 2, reps: 10, hold: 2, levels: [[10, 2], [12, 2], [12, 3], [15, 3]], next: "Then hold 0.5–1 kg water bottles." }
 ];
+const HIPS = [
+  { id: "ninety", name: "90/90 wall hold", cue: "Lie on your back with your feet flat on a wall, hips and knees both bent to 90 degrees. Pull your heels down against the wall until your tailbone lifts 2–3 cm and your lower back flattens. Keep your ribs down and breathe out slowly. You should feel your hamstrings, not your back.", sets: 3, levels: [[1, 20], [1, 30], [1, 40], [1, 60]], next: "Then take one foot off the wall, half the time on each side." },
+  { id: "thrust", name: "Hip thrusts", cue: "Upper back on a bench, or a sofa pushed against a wall. Feet flat, chin tucked, ribs down. Drive through your heels until you're flat from shoulders to knees, and squeeze your glutes. Stop there: arching your lower back to go higher defeats the point.", sets: 3, levels: [[10, 2], [12, 2], [15, 2], [15, 3]], next: "Then do them at the gym with a barbell, or one leg at a time." },
+  { id: "hollow", name: "Hollow body hold", cue: "Lie on your back and press your lower back into the floor. Lift your shoulders and legs, arms by your ears. If your back starts to lift, bend your knees or bring your arms to your sides. If it still lifts, end the set.", sets: 3, levels: [[1, 20], [1, 30], [1, 40], [1, 60]], next: "Then add small rocks without losing the shape." }
+];
+// quick: true = also in the short back and hips version
+const RELEASE = [
+  { name: "Soles of the feet", cue: "Stand with a hand on the wall, ball under one foot. Roll slowly from heel to the ball of the foot, and pause on tight spots." },
+  { name: "Calves", cue: "Sit on the floor with the ball under your calf. Roll slowly from above the ankle to below the knee. Cross the other leg on top for more pressure." },
+  { name: "Hamstrings", cue: "Sit on a hard chair or bench with the ball under the middle of your thigh. Slowly straighten and bend your knee. Stay out of the back of the knee." },
+  { name: "Glutes", quick: true, cue: "Sit on the ball, that ankle across the other knee, and lean into that side. Make small circles in the meaty part. If you get tingling down your leg, move the ball: you're on a nerve." },
+  { name: "Front of the hip", quick: true, cue: "Lie face down with the ball just below and outside the bony point at the front of your hip. Breathe and let your weight sink. Keep it out of the groin crease." },
+  { name: "Front of the thigh", cue: "Lie face down with the ball under the middle of your thigh. Bend and straighten that knee slowly, then shift the ball a few cm and repeat." },
+  { name: "Side of the back", cue: "Stand side-on to a wall with the ball just behind your armpit, arm reaching up. Roll a few cm up and down." },
+  { name: "Upper back", quick: true, cue: "Back to a wall, ball between your spine and shoulder blade, never on the spine itself. Hug yourself to open the space, then bend your knees to roll it slowly up and down." },
+  { name: "Chest", quick: true, cue: "Face a wall or door frame with the ball just below the outer end of your collarbone. Lean in, and slowly slide that arm up and down." }
+];
+const REL_HOLD = 40, REL_SWITCH = 10;
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SALT = [
   ["Takeaway pizza (half)", "3–4 g"], ["Chicken shop meal", "3–5 g"], ["Ready meal or instant noodles", "2–3 g"], ["Ham or bacon, 2 slices", "1–1.5 g"],
   ["Stock cube", "1–2.5 g"], ["Soy sauce, 1 tbsp", "about 2.5 g"], ["2 slices of bread", "about 1 g"], ["Bag of crisps", "0.3–0.5 g"]
@@ -105,7 +126,7 @@ const POTASSIUM = [
 /* ---------- state ---------- */
 const KEY = "sculpt_v1";
 function blank() {
-  return { v: 1, settings: { goal: 3000, theme: "auto" }, skin: { type: null, flags: {}, answers: [] }, days: {}, posture: { level: {}, done: [] }, photos: [], rem: { start: "09:00", end: "21:00", every: 2, posture: "19:30", pm: "22:30", vit: "08:30", vitPm: "21:30", lymph: "07:30", oral: "22:15", readAm: "07:50", readPm: "21:45" }, supps: { on: { d3: true, omega3: true, mg: true, ash: true, creatine: false } }, gut: { week: "", plants: [] }, checkins: [], shave: { n: 0, last: "" } };
+  return { v: 1, settings: { goal: 3000, theme: "auto" }, skin: { type: null, flags: {}, answers: [] }, days: {}, posture: { level: {}, done: [], hipDone: [], relDone: [], hipDays: [1, 3, 5] }, photos: [], rem: { start: "09:00", end: "21:00", every: 2, posture: "19:30", pm: "22:30", vit: "08:30", vitPm: "21:30", lymph: "07:30", oral: "22:15", readAm: "07:50", readPm: "21:45", hips: "19:45", release: "21:00" }, supps: { on: { d3: true, omega3: true, mg: true, ash: true, creatine: false } }, gut: { week: "", plants: [] }, checkins: [], shave: { n: 0, last: "" } };
 }
 function fillDefaults(def, v) {
   if (v === null || typeof v !== "object" || Array.isArray(v) || def === null || typeof def !== "object" || Array.isArray(def)) return v === undefined ? def : v;
@@ -118,10 +139,12 @@ const day = (d = todayISO()) => (S.days[d] = S.days[d] || { water: 0, sugary: 0,
 const peekDay = d => S.days[d] || { water: 0, sugary: 0, checks: {} };
 const suppsOn = () => SUPPS.filter(x => S.supps.on[x.id]);
 const mondayOf = () => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
+// Checks that count on a given day: new ones don't lower old scores, and hips only count on your hip days (or if you did them).
+const checksFor = d => CHECKS.filter(c => (!c.since || d >= c.since) && (c.id !== "hips" || S.posture.hipDays.includes(parseISO(d).getDay()) || peekDay(d).checks.hips));
 function scoreOf(d) {
   const x = peekDay(d), w = Math.min(1, (x.water || 0) / S.settings.goal);
-  const c = CHECKS.filter(k => x.checks[k.id]).length;
-  return (w + c + (x.sugary ? 0 : (x.water || c ? 1 : 0))) / (CHECKS.length + 2);
+  const list = checksFor(d), c = list.filter(k => x.checks[k.id]).length;
+  return (w + c + (x.sugary ? 0 : (x.water || c ? 1 : 0))) / (list.length + 2);
 }
 function sugarFreeStreak() { let n = 0, d = todayISO(); if (!S.days[d]) d = addDays(d, -1); while (S.days[d] && !S.days[d].sugary && (S.days[d].water || Object.keys(S.days[d].checks).length)) { n++; d = addDays(d, -1); } return n; }
 
@@ -146,8 +169,9 @@ async function hydratePhotos() {
 }
 
 /* ---------- ui ---------- */
-const ui = { debSeg: "why", hlSeg: "supps", tab: "today", skinSeg: "routine", coach: null, quiz: null, photoAngle: "front", cmpA: null, cmpB: null, confirm: null };
+const ui = { posSeg: "neck", debSeg: "why", hlSeg: "supps", tab: "today", skinSeg: "routine", coach: null, quiz: null, photoAngle: "front", cmpA: null, cmpB: null, confirm: null };
 function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2200); }
+const GUIDED = { posture: "neck", hips: "hips", release: "release" }; // check id -> section of the Posture tab
 const ICON_TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 function renderToday() {
@@ -168,7 +192,7 @@ function renderToday() {
       <button class="btn sm" data-act="sugar">${d.sugary ? "Had another" : "I had one"}</button></div>
   </section>
   <section class="card"><h3>Today's routine</h3>
-    <ul class="checks">${CHECKS.map(c => `<li><button class="check" data-act="check" data-id="${c.id}" aria-pressed="${!!d.checks[c.id]}"><span class="dot">${ICON_TICK}</span><span><b>${c.name}</b><span class="sub">${c.sub}</span></span>${c.id === "posture" && !d.checks.posture ? `<span class="small" style="color:var(--amber);font-weight:600">Start</span>` : ""}</button></li>`).join("")}</ul>
+    <ul class="checks">${checksFor(todayISO()).map(c => `<li><button class="check" data-act="check" data-id="${c.id}" aria-pressed="${!!d.checks[c.id]}"><span class="dot">${ICON_TICK}</span><span><b>${c.name}</b><span class="sub">${c.sub}</span></span>${GUIDED[c.id] && !d.checks[c.id] ? `<span class="small" style="color:var(--amber);font-weight:600">Start</span>` : ""}</button></li>`).join("")}</ul>
     <div class="streak" aria-label="Last 14 days">${hist.map(x => { const s = scoreOf(x); return `<i ${S.days[x] ? `data-v style="--v:${s.toFixed(2)}"` : ""} class="${x === todayISO() ? "today" : ""}" title="${nice(x)}: ${Math.round(s * 100)}%"></i>`; }).join("")}</div>
     <div class="legend"><span>2 weeks ago</span><span>Today</span></div>
   </section>
@@ -196,7 +220,12 @@ function renderToday() {
       <div><label class="lbl" for="rRa">Read (morning)</label><input id="rRa" type="time" value="${S.rem.readAm}"></div>
       <div><label class="lbl" for="rRp">Read (night)</label><input id="rRp" type="time" value="${S.rem.readPm}"></div>
     </div>
-    <div class="row" style="margin-top:12px"><button class="btn primary" data-act="ics">Add reminders to Calendar</button></div>
+    <div class="row" style="margin-top:8px">
+      <div><label class="lbl" for="rHi">Hips and core</label><input id="rHi" type="time" value="${S.rem.hips}"></div>
+      <div><label class="lbl" for="rRe">Ball release</label><input id="rRe" type="time" value="${S.rem.release}"></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn primary" data-act="ics">Add reminders to Calendar</button><button class="btn" data-act="icsNew">Just hips and ball release</button></div>
+    <p class="small muted" style="margin:8px 0 0">Already added the others? Use the second button, so you don't get them twice.</p>
   </section>`;
 }
 
@@ -253,31 +282,83 @@ function renderSkin() {
 const lvlOf = id => Math.min(3, S.posture.level[id] || 0);
 function doseOf(e) { const [reps, hold] = e.levels[lvlOf(e.id)]; return { sets: e.sets, reps, hold }; }
 function doseText(e) { const d = doseOf(e); return d.reps === 1 ? `${d.sets} × ${d.hold} s` : `${d.sets} × ${d.reps}, ${d.hold} s hold`; }
-function renderPosture() {
-  if (ui.coach) return renderCoach();
-  const done = S.posture.done, last = done[done.length - 1];
-  const total = POSTURE.reduce((a, e) => { const d = doseOf(e); return a + d.sets * d.reps * (d.hold + 2) + d.sets * 20; }, 0);
+const routineSecs = list => list.reduce((a, e) => { const d = doseOf(e); return a + d.sets * d.reps * (d.hold + 2) + d.sets * 20; }, 0);
+const doneText = done => done.length ? `Done ${done.length} time${done.length > 1 ? "s" : ""}, last on ${nice(done[done.length - 1])}.` : "";
+function exCard(list) {
+  return `<section class="card">${list.map(e => `<div class="ex"><div class="h"><h3 style="margin:0">${e.name}</h3><span class="dose">${doseText(e)}</span></div><p class="small" style="margin:6px 0 4px">${e.cue}</p>
+    <p class="small muted" style="margin:0">Level ${lvlOf(e.id) + 1} of 4${lvlOf(e.id) === 3 && e.next ? `. ${e.next}` : ". Moves up after 6 routines at this level."}</p>${lvlOf(e.id) > 0 ? `<button class="btn sm" style="margin-top:8px" data-act="lvlDown" data-id="${e.id}">Too hard, go down a level</button>` : ""}</div>`).join("")}</section>`;
+}
+const backCare = () => `<section class="card flat"><h3>Your lower back</h3><ul class="tips small">
+    <li>Working muscles and firm pressure are fine. Sharp pain, or pain that's worse afterwards, isn't: stop that exercise.</li>
+    <li><b>See a GP or physio</b> if it hasn't improved after a few weeks, or it's stopping you doing normal things. In many areas you can refer yourself to NHS physio.</li>
+    <li><b>Go to A&amp;E or call 999</b> if back pain comes with numbness, tingling or weakness in both legs, numbness around your genitals or bum, or trouble controlling when you pee or poo.</li></ul></section>`;
+function neckView() {
   return `<section class="card"><h3>Head and neck posture</h3>
     <p class="small">Forward head posture, where your head sits in front of your shoulders, hides your jawline in side photos and makes a double chin look bigger. A 2018 review of trials found that exercise programmes like this one improve it. Expect visible change in 6–8 weeks if you do it most days.</p>
-    <div class="row"><button class="btn primary" data-act="coachStart">Start guided routine</button><span class="small muted">About ${Math.round(total / 60)} min. ${done.length ? `Done ${done.length} time${done.length > 1 ? "s" : ""}, last on ${nice(last)}.` : ""}</span></div></section>
-  <section class="card">${POSTURE.map(e => `<div class="ex"><div class="h"><h3 style="margin:0">${e.name}</h3><span class="dose">${doseText(e)}</span></div><p class="small" style="margin:6px 0 4px">${e.cue}</p>
-    <p class="small muted" style="margin:0">Level ${lvlOf(e.id) + 1} of 4${lvlOf(e.id) === 3 && e.next ? `. ${e.next}` : ". Moves up after 6 routines at this level."}</p></div>`).join("")}</section>
+    <div class="row"><button class="btn primary" data-act="coachStart" data-v="neck">Start guided routine</button><span class="small muted">About ${Math.round(routineSecs(POSTURE) / 60)} min. ${doneText(S.posture.done)}</span></div></section>
+  ${exCard(POSTURE)}
   <section class="card flat"><h3>All day</h3><ul class="tips small">
     <li>Phone at eye level, not in your lap. Looking down puts several times the weight of your head through your neck.</li>
     <li>On shift at Home Bargains or the arena: stand tall, ears over shoulders, and do 5 chin tucks every time you're on a break.</li>
     <li>Laptop on a stack of books at uni so the top of the screen is at eye level.</li></ul></section>`;
 }
-function coachPlan() { const out = []; POSTURE.forEach(e => { const d = doseOf(e); for (let s = 1; s <= d.sets; s++) out.push({ e, set: s, sets: d.sets, reps: d.reps, hold: d.hold }); }); return out; }
+function hipsView() {
+  const did = !!peekDay(todayISO()).checks.hips;
+  return `<section class="card"><h3>Hips, hamstrings and core</h3>
+    <p class="small">Anterior pelvic tilt is when the front of your pelvis tips down and your lower back arches more. Your glutes, hamstrings and abs pull it the other way, so this trains all three. The wall hold comes first because it teaches the position you need for the other two.</p>
+    <div class="row"><button class="btn primary" data-act="coachStart" data-v="hips">Start guided routine</button><button class="btn" data-act="markDone" data-v="hips">${did ? "Done today. Tap to undo" : "Mark done"}</button></div>
+    <p class="small muted" style="margin:8px 0 0">About ${Math.round(routineSecs(HIPS) / 60)} min. ${doneText(S.posture.hipDone)}</p></section>
+  <section class="card"><h3>Hip days</h3><p class="small muted">Three days a week, with a rest day between. It only shows on your Today list on these days. If you hip thrust at the gym, do the two holds and mark it done.</p>
+    <div class="seg" role="group" aria-label="Hip days" style="margin-bottom:0">${[1, 2, 3, 4, 5, 6, 0].map(n => `<button style="padding:8px 0" data-act="hipDay" data-v="${n}" aria-pressed="${S.posture.hipDays.includes(n)}">${DOW[n]}</button>`).join("")}</div></section>
+  ${exCard(HIPS)}
+  <section class="card flat"><h3>What to expect</h3><p class="small" style="margin:0">Some forward tilt is normal. A 2020 review found only weak evidence that exercise changes the angle, and one trial measured less than 2 degrees. So judge this by how your back feels and how strong you get, not by the mirror. Give it 6–8 weeks.</p></section>
+  ${backCare()}`;
+}
+const relMins = quick => Math.round(RELEASE.filter(z => !quick || z.quick).length * 2 * (REL_HOLD + REL_SWITCH) / 60);
+function releaseView() {
+  const did = !!peekDay(todayISO()).checks.release;
+  return `<section class="card"><h3>Massage ball release</h3>
+    <p class="small">${REL_HOLD} seconds a side, then ${REL_SWITCH} seconds to move. The timer runs by itself and beeps, so you can leave your phone on the floor. If the screen locks, the timer pauses, so set Auto-Lock to longer first.</p>
+    <div class="row"><button class="btn primary" data-act="coachStart" data-v="release">Full body, ${relMins(false)} min</button><button class="btn" data-act="coachStart" data-v="quick">Back and hips, ${relMins(true)} min</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" data-act="markDone" data-v="release">${did ? "Done today. Tap to undo" : "Mark done"}</button><span class="small muted">${doneText(S.posture.relDone)}</span></div></section>
+  <section class="card flat"><h3>How to do it</h3><ul class="tips small">
+    <li>Press to about 6 out of 10: a good ache you can breathe through. If you're holding your breath, ease off.</li>
+    <li>Find a tight spot, stay on it for 3 slow breaths, then roll on.</li>
+    <li><b>Never put the ball on your spine, your lower back, or the front or sides of your neck.</b> For a sore lower back, the glutes and front of the hip are the spots to work.</li>
+    <li>On a wall you control the pressure. Move to the floor only when the wall feels easy.</li>
+    <li>Skip bruises, broken skin, varicose veins and anything swollen.</li></ul></section>
+  <section class="card">${RELEASE.map(z => `<div class="ex"><div class="h"><h3 style="margin:0">${z.name}</h3><span class="dose">2 × ${REL_HOLD} s</span></div><p class="small" style="margin:6px 0 0">${z.cue}</p>${z.quick ? `<p class="small muted" style="margin:4px 0 0">In the short version too</p>` : ""}</div>`).join("")}</section>
+  <section class="card flat"><h3>What it really does</h3><p class="small" style="margin:0">Studies show rolling makes you more flexible and less sore for a while. It probably doesn't loosen the fascia itself: the likelier reason is that pressure calms the nerves, so the area feels less tight. Use it to feel better and move more freely, and let the strength work do the lasting part.</p></section>
+  ${backCare()}`;
+}
+function renderPosture() {
+  if (ui.coach) return renderCoach();
+  const seg = `<div class="seg" role="group">${[["neck", "Neck"], ["hips", "Hips & core"], ["release", "Ball release"]].map(([v, l]) => `<button data-act="posSeg" data-v="${v}" aria-pressed="${ui.posSeg === v}">${l}</button>`).join("")}</div>`;
+  return seg + (ui.posSeg === "hips" ? hipsView() : ui.posSeg === "release" ? releaseView() : neckView());
+}
+function coachPlan(kind) {
+  if (kind === "release" || kind === "quick") return RELEASE.filter(z => kind === "release" || z.quick).flatMap(e => ["Left side", "Right side"].map((side, i) => ({ e, side, set: i + 1, sets: 2, reps: 1, hold: REL_HOLD })));
+  const out = []; (kind === "hips" ? HIPS : POSTURE).forEach(e => { const d = doseOf(e); for (let s = 1; s <= d.sets; s++) out.push({ e, set: s, sets: d.sets, reps: d.reps, hold: d.hold }); }); return out;
+}
+// Records a finished routine once a day and moves strength levels up after every 6.
+function completeRoutine(kind) {
+  const t = todayISO(), rel = kind === "release" || kind === "quick", hips = kind === "hips";
+  const done = rel ? S.posture.relDone : hips ? S.posture.hipDone : S.posture.done;
+  day().checks[rel ? "release" : hips ? "hips" : "posture"] = true;
+  if (done[done.length - 1] === t) return;
+  done.push(t);
+  if (!rel && done.length % 6 === 0) { (hips ? HIPS : POSTURE).forEach(e => { S.posture.level[e.id] = Math.min(3, lvlOf(e.id) + 1); }); toast("Nice work. Every exercise moves up a level."); }
+}
 function renderCoach() {
   const c = ui.coach, step = c.plan[c.i];
   if (!step) return `<section class="card coach"><h2 style="margin-top:0">Routine done</h2><p class="small muted" style="margin-inline:auto">Ticked off for today.</p><button class="btn primary" data-act="coachClose">Back</button></section>`;
-  const C = 2 * Math.PI * 100, frac = c.phase === "hold" ? c.left / step.hold : c.phase === "rest" ? c.left / 20 : 1;
+  const C = 2 * Math.PI * 100, frac = c.phase === "hold" ? c.left / step.hold : c.phase === "rest" ? c.left / c.rest : 1;
   return `<section class="card coach" aria-live="polite">
-    <p class="small muted" style="margin:0 auto">${step.e.name}, set ${step.set} of ${step.sets}</p>
+    <p class="small muted" style="margin:0 auto">${step.side ? `<b>${step.e.name}: ${step.side.toLowerCase()}</b><br>${c.i + 1} of ${c.plan.length}` : `${step.e.name}, set ${step.set} of ${step.sets}`}</p>
     <div class="ring"><svg viewBox="0 0 220 220"><circle class="bg" cx="110" cy="110" r="100"/><circle class="fg" cx="110" cy="110" r="100" stroke-dasharray="${C}" stroke-dashoffset="${(C * (1 - frac)).toFixed(1)}"/></svg>
-      <div class="in"><div class="phase">${c.phase === "hold" ? "Hold" : c.phase === "rest" ? "Rest" : c.phase === "between" ? "Relax" : "Ready"}</div><div class="big num">${c.phase === "ready" ? `${c.rep}/${step.reps}` : c.left}</div><div class="small muted">${step.reps > 1 ? `Rep ${Math.min(c.rep + (c.phase === "hold" ? 1 : 0), step.reps)} of ${step.reps}` : ""}</div></div></div>
+      <div class="in"><div class="phase">${c.phase === "hold" ? "Hold" : c.phase === "rest" ? (c.auto ? "Move the ball" : "Rest") : c.phase === "between" ? "Relax" : "Ready"}</div><div class="big num">${c.phase === "ready" ? `${c.rep}/${step.reps}` : c.left}</div><div class="small muted">${step.reps > 1 ? `Rep ${Math.min(c.rep + (c.phase === "hold" ? 1 : 0), step.reps)} of ${step.reps}` : ""}</div></div></div>
     <p class="small" style="margin:0 auto 14px">${step.e.cue}</p>
-    <div class="row" style="justify-content:center">${c.phase === "ready" ? `<button class="btn primary" data-act="coachGo">Start set</button>` : ""}<button class="btn" data-act="coachSkip">Skip set</button><button class="btn ghost" data-act="coachClose">Stop</button></div>
+    <div class="row" style="justify-content:center">${c.phase === "ready" ? `<button class="btn primary" data-act="coachGo">${c.auto ? "Start" : "Start set"}</button>` : ""}<button class="btn" data-act="coachSkip">${c.auto ? "Skip" : "Skip set"}</button><button class="btn ghost" data-act="coachClose">Stop</button></div>
   </section>`;
 }
 let coachTimer = null, actx = null;
@@ -286,19 +367,18 @@ function coachTick() {
   const c = ui.coach; if (!c) return; const step = c.plan[c.i];
   c.left--; if (c.left > 0) { if (c.left <= 3) beep(660, 60); return render(); }
   if (c.phase === "hold") { c.rep++; beep(1040, 180);
-    if (c.rep >= step.reps) { c.i++; c.rep = 0; if (c.i >= c.plan.length) return finishCoach(); c.phase = "rest"; c.left = 20; }
+    if (c.rep >= step.reps) { c.i++; c.rep = 0; if (c.i >= c.plan.length) return finishCoach(); c.phase = "rest"; c.left = c.rest; }
     else { c.phase = "between"; c.left = 2; }
   } else if (c.phase === "between") { c.phase = "hold"; c.left = step.hold; beep(880, 100); }
+  else if (c.phase === "rest" && c.auto) { c.phase = "hold"; c.left = step.hold; beep(880, 200); }
   else if (c.phase === "rest") { c.phase = "ready"; stopCoachTimer(); beep(880, 200); }
   render();
 }
+let wake = null;
+async function keepAwake(on) { try { if (on) wake = await navigator.wakeLock.request("screen"); else { wake?.release(); wake = null; } } catch { } }
 function stopCoachTimer() { clearInterval(coachTimer); coachTimer = null; }
 function finishCoach() {
-  stopCoachTimer(); const t = todayISO();
-  if (S.posture.done[S.posture.done.length - 1] !== t) S.posture.done.push(t);
-  day().checks.posture = true;
-  const n = S.posture.done.length;
-  if (n % 6 === 0) { POSTURE.forEach(e => { S.posture.level[e.id] = Math.min(3, (S.posture.level[e.id] || 0) + 1); }); toast("Nice work. Every exercise moves up a level."); }
+  stopCoachTimer(); keepAwake(false); completeRoutine(ui.coach.kind);
   save(); ui.coach.i = ui.coach.plan.length; render();
 }
 
@@ -450,7 +530,7 @@ function reviewView() {
   const goal = S.settings.goal, on = suppsOn(), n = logged.length;
   const waterDays = logged.filter(d => (S.days[d].water || 0) >= goal).length;
   const sugarFree = logged.filter(d => !S.days[d].sugary).length;
-  const routine = Math.round(logged.reduce((a, d) => a + CHECKS.filter(k => S.days[d].checks[k.id]).length / CHECKS.length, 0) / n * 100);
+  const routine = Math.round(logged.reduce((a, d) => a + checksFor(d).filter(k => S.days[d].checks[k.id]).length / checksFor(d).length, 0) / n * 100);
   const vitPossible = on.length * n, vitDone = logged.reduce((a, d) => a + on.filter(x => (S.days[d].supps || {})[x.id]).length, 0);
   const vitPct = vitPossible ? Math.round(vitDone / vitPossible * 100) : null;
   gutWeek(); const plants = S.gut.plants.length;
@@ -463,6 +543,8 @@ function reviewView() {
   ];
   const readDone = logged.reduce((a, d) => a + (S.days[d].checks.readam ? 1 : 0) + (S.days[d].checks.readpm ? 1 : 0), 0);
   items.push(["read", "Reading sessions", `${readDone} of ${n * 2}`, readDone / (n * 2), "Tie it to something you already do: book next to your toothbrush at night, and the first 20 pages with your morning coffee."]);
+  const hipDue = logged.filter(d => checksFor(d).some(c => c.id === "hips"));
+  if (hipDue.length) { const hd = hipDue.filter(d => S.days[d].checks.hips).length; items.push(["hips", "Hips and core", `${hd} of ${hipDue.length} days`, hd / hipDue.length, "Do it straight after something fixed, such as getting home or your neck routine. It's about 7 minutes."]); }
   if (vitPct != null) items.push(["vit", "Vitamins taken", `${vitPct}%`, vitPct / 100, "Keep the vitamins next to your toothbrush or your breakfast bowl, and add the Calendar reminder."]);
   items.push(["plants", "Plants this week", `${plants} of 30`, plants / 30, "Add one new plant each day: a different veg in dinner, fruit with breakfast, a handful of nuts."]);
   const worst = items.slice().sort((a, b) => a[3] - b[3])[0], allGood = worst[3] >= 0.8;
@@ -563,10 +645,16 @@ function render() {
 }
 
 /* ---------- reminders (.ics) ---------- */
-function icsFile() {
+function icsFile(onlyNew) {
   const now = new Date(), stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
   const start = todayISO().replace(/-/g, ""), ev = [];
-  const add = (time, title, desc) => { const [h, m] = time.split(":").map(Number), e = h * 60 + m + 5; ev.push(["BEGIN:VEVENT", `UID:${uid()}-${pad(h)}${pad(m)}@sculpt`, `DTSTAMP:${stamp}`, `DTSTART:${start}T${pad(h)}${pad(m)}00`, `DTEND:${start}T${pad(Math.floor(e / 60) % 24)}${pad(e % 60)}00`, "RRULE:FREQ=DAILY", `SUMMARY:${title}`, `DESCRIPTION:${desc}`, "TRANSP:TRANSPARENT", "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${title}`, "TRIGGER:PT0M", "END:VALARM", "END:VEVENT"].join("\r\n")); };
+  const add = (time, title, desc, rule = "FREQ=DAILY", from = start) => { const [h, m] = time.split(":").map(Number), e = h * 60 + m + 5; ev.push(["BEGIN:VEVENT", `UID:${uid()}-${pad(h)}${pad(m)}@sculpt`, `DTSTAMP:${stamp}`, `DTSTART:${from}T${pad(h)}${pad(m)}00`, `DTEND:${from}T${pad(Math.floor(e / 60) % 24)}${pad(e % 60)}00`, `RRULE:${rule}`, `SUMMARY:${title}`, `DESCRIPTION:${desc}`, "TRANSP:TRANSPARENT", "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${title}`, "TRIGGER:PT0M", "END:VALARM", "END:VEVENT"].join("\r\n")); };
+  const hd = S.posture.hipDays;
+  if (hd.length) { let f = todayISO(); while (!hd.includes(parseISO(f).getDay())) f = addDays(f, 1);
+    add(S.rem.hips, "Hips and core (7 min)", "90/90 wall hold, hip thrusts, hollow body hold. Open Sculpt, Posture, Hips & core.", "FREQ=WEEKLY;BYDAY=" + hd.map(n => DOW[n].slice(0, 2).toUpperCase()).join(","), f.replace(/-/g, "")); }
+  add(S.rem.release, "Massage ball release", "Back and hips 7 min, or full body 15 min. Open Sculpt, Posture, Ball release.");
+  const wrap = () => ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Sculpt//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Sculpt", ...ev, "END:VCALENDAR"].join("\r\n");
+  if (onlyNew) return wrap();
   const toM = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; }, fromM = n => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
   const s = toM(S.rem.start), e = toM(S.rem.end), step = Math.round(+S.rem.every * 60);
   const slots = []; for (let t = s; t <= e; t += step) slots.push(t);
@@ -581,9 +669,11 @@ function icsFile() {
   add(S.rem.readAm, "Read 20 pages", "Morning reading. Book before phone.");
   add(S.rem.readPm, "Read 20 pages", "Night reading. Phone on charge across the room, then read.");
   add(S.rem.oral, "Floss, brush 2 min, spit, don't rinse", "Floss or interdental brushes first, then fluoride toothpaste. Nothing but water afterwards.");
-  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Sculpt//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Sculpt", ...ev, "END:VCALENDAR"].join("\r\n");
+  return wrap();
 }
+let dl = null; try { window.claude?.use?.("downloads").then(x => { dl = x; }, () => { }); } catch { }
 async function shareOrDownload(name, text, type) {
+  if (dl) { try { await dl.save({ filename: name, data: text }); return true; } catch (e) { toast("The file wasn't saved."); return false; } }
   const blob = new Blob([text], { type });
   try { const f = new File([blob], name, { type }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return true; } } catch (e) { if (e && e.name === "AbortError") return false; }
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); return true;
@@ -597,9 +687,9 @@ document.addEventListener("click", async ev => {
   switch (a) {
     case "water": { const d = day(); d.water = Math.max(0, d.water + +D.v); save(); render(); if (+D.v > 0 && d.water >= S.settings.goal && d.water - +D.v < S.settings.goal) toast("Water goal hit"); return; }
     case "sugar": day().sugary++; save(); render(); toast("Logged. Tomorrow's a fresh streak."); return;
-    case "check": { if (D.id === "posture" && !day().checks.posture) { ui.tab = "posture"; render(); window.scrollTo(0, 0); return; } const d = day(); d.checks[D.id] = !d.checks[D.id]; save(); render(); return; }
-    case "ics": S.rem = { start: $("#rStart").value || "09:00", end: $("#rEnd").value || "21:00", every: +$("#rEvery").value || 2, posture: $("#rPos").value || "19:30", pm: $("#rPm").value || "22:30", lymph: $("#rLy").value || "07:30", vit: $("#rVit").value || "08:30", vitPm: $("#rVp").value || "21:30", oral: $("#rOr").value || "22:15", readAm: $("#rRa").value || "07:50", readPm: $("#rRp").value || "21:45" }; save();
-      if (await shareOrDownload("sculpt-reminders.ics", icsFile(), "text/calendar")) toast("Open the file and tap Add All"); return;
+    case "check": { if (GUIDED[D.id] && !day().checks[D.id]) { ui.tab = "posture"; ui.posSeg = GUIDED[D.id]; render(); window.scrollTo(0, 0); return; } const d = day(); d.checks[D.id] = !d.checks[D.id]; save(); render(); return; }
+    case "ics": case "icsNew": S.rem = { hips: $("#rHi").value || "19:45", release: $("#rRe").value || "21:00", start: $("#rStart").value || "09:00", end: $("#rEnd").value || "21:00", every: +$("#rEvery").value || 2, posture: $("#rPos").value || "19:30", pm: $("#rPm").value || "22:30", lymph: $("#rLy").value || "07:30", vit: $("#rVit").value || "08:30", vitPm: $("#rVp").value || "21:30", oral: $("#rOr").value || "22:15", readAm: $("#rRa").value || "07:50", readPm: $("#rRp").value || "21:45" }; save();
+      if (await shareOrDownload("sculpt-reminders.ics", icsFile(a === "icsNew"), "text/calendar")) toast("Open the file and tap Add All"); return;
     case "quizStart": ui.quiz = (S.skin.answers || []).slice(); render(); window.scrollTo(0, 0); return;
     case "quizCancel": ui.quiz = null; render(); return;
     case "quizPick": ui.quiz = ui.quiz || []; ui.quiz[+D.i] = el.value; return;
@@ -622,10 +712,14 @@ document.addEventListener("click", async ev => {
     case "gutAdd": { const v = ($("#plantIn").value || "").trim().toLowerCase().slice(0, 30); if (!v) return; gutWeek(); if (!S.gut.plants.includes(v) && S.gut.plants.length < 80) S.gut.plants.push(v); save(); render(); return; }
     case "gutDel": gutWeek(); S.gut.plants = S.gut.plants.filter(x => x !== D.id); save(); render(); return;
     case "skinSeg": ui.skinSeg = D.v; render(); return;
-    case "coachStart": ui.coach = { plan: coachPlan(), i: 0, rep: 0, phase: "ready", left: 0 }; render(); window.scrollTo(0, 0); return;
+    case "posSeg": ui.posSeg = D.v; render(); window.scrollTo(0, 0); return;
+    case "lvlDown": S.posture.level[D.id] = Math.max(0, lvlOf(D.id) - 1); save(); render(); return;
+    case "hipDay": { const n = +D.v, h = S.posture.hipDays; S.posture.hipDays = h.includes(n) ? h.filter(x => x !== n) : [...h, n].sort(); save(); render(); return; }
+    case "markDone": { const d = day(); if (d.checks[D.v]) { d.checks[D.v] = false; const k = D.v === "hips" ? "hipDone" : "relDone"; if (S.posture[k][S.posture[k].length - 1] === todayISO()) S.posture[k].pop(); } else completeRoutine(D.v); save(); render(); return; }
+    case "coachStart": { const kind = D.v || "neck", auto = kind === "release" || kind === "quick"; ui.coach = { kind, auto, rest: auto ? REL_SWITCH : 20, plan: coachPlan(kind), i: 0, rep: 0, phase: "ready", left: 0 }; keepAwake(true); } render(); window.scrollTo(0, 0); return;
     case "coachGo": { const c = ui.coach, step = c.plan[c.i]; c.phase = "hold"; c.left = step.hold; beep(880, 100); stopCoachTimer(); coachTimer = setInterval(coachTick, 1000); render(); return; }
-    case "coachSkip": { const c = ui.coach; stopCoachTimer(); c.i++; c.rep = 0; c.phase = "ready"; if (c.i >= c.plan.length) finishCoach(); else render(); return; }
-    case "coachClose": stopCoachTimer(); ui.coach = null; render(); return;
+    case "coachSkip": { const c = ui.coach, going = c.auto && c.phase !== "ready"; stopCoachTimer(); c.i++; c.rep = 0; c.phase = "ready"; if (c.i >= c.plan.length) { finishCoach(); return; } if (going) { c.phase = "rest"; c.left = c.rest; coachTimer = setInterval(coachTick, 1000); } render(); return; }
+    case "coachClose": stopCoachTimer(); keepAwake(false); ui.coach = null; render(); return;
     case "angle": ui.photoAngle = D.v; ui.cmpA = ui.cmpB = null; render(); return;
     case "photo": $("#filePhoto").click(); return;
     case "ask": ui.confirm = D.id; render(); return;
@@ -638,6 +732,8 @@ document.addEventListener("change", async ev => {
   const el = ev.target;
   if (el.id === "filePhoto" && el.files[0]) { try { const b = await compress(el.files[0]), id = "p" + uid(); await idb.put(id, b); S.photos.push({ id, date: todayISO(), angle: ui.photoAngle }); save(); render(); toast("Photo saved"); } catch (e) { toast(e.message || "Couldn't save that photo."); } el.value = ""; return; }
   if (el.id === "fileBackup" && el.files[0]) { try { const d = JSON.parse(await el.files[0].text()); if (d.app !== "sculpt") throw 0; const keep = S.photos; S = fillDefaults(blank(), d); delete S.app; delete S.exportedAt; if (!S.photos.length) S.photos = keep; save(); applyTheme(); render(); toast("Restored"); } catch { toast("That file isn't a Sculpt backup."); } el.value = ""; return; }
+  const REM = { rStart: "start", rEnd: "end", rEvery: "every", rPos: "posture", rPm: "pm", rLy: "lymph", rVit: "vit", rVp: "vitPm", rOr: "oral", rRa: "readAm", rRp: "readPm", rHi: "hips", rRe: "release" };
+  if (REM[el.id]) { if (el.value) { S.rem[REM[el.id]] = el.id === "rEvery" ? +el.value : el.value; save(); } return; }
   const a = el.dataset.actChange; if (!a) return;
   if (a === "goal") { S.settings.goal = +el.value; save(); render(); }
   if (a === "theme") { S.settings.theme = el.value; save(); applyTheme(); }
